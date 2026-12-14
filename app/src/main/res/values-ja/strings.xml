@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">AlarmClockXtreme</string>
+    <string name="app_name">AlarmClock</string>
     <string name="alarm_notification_channel">アラーム</string>
     <string name="upcoming_notification_channel">今後のアラーム</string>
     <string name="missed_notification_channel">未対応アラーム</string>
