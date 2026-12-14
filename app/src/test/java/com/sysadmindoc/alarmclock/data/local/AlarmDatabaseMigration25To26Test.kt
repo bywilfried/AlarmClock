@@ -35,7 +35,7 @@ class AlarmDatabaseMigration25To26Test {
     }
 
     @Test
-    fun aVersion25AlarmOpensAtVersion26WithMonthlyAndOpenLinkOff() {
+    fun aVersion25AlarmOpensAtVersion27WithMonthlyOpenLinkAndShuffleOff() {
         createVersion25WithOneAlarm()
 
         val database = Room.databaseBuilder(context, AlarmDatabase::class.java, name)
@@ -44,9 +44,9 @@ class AlarmDatabaseMigration25To26Test {
             .build()
         try {
             val db = database.openHelper.writableDatabase
-            assertEquals(26, db.version)
+            assertEquals(27, db.version)
             db.query(
-                "SELECT hour, label, monthlyDay, monthlyNoticeDays, monthlyHeadsUpDays, barcodeOpenLink FROM alarms"
+                "SELECT hour, label, monthlyDay, monthlyNoticeDays, monthlyHeadsUpDays, barcodeOpenLink, spotifyShuffle FROM alarms"
             ).use { cursor ->
                 assertEquals(1, cursor.count)
                 cursor.moveToFirst()
@@ -56,6 +56,7 @@ class AlarmDatabaseMigration25To26Test {
                 assertEquals(0, cursor.getInt(3))
                 assertEquals(0, cursor.getInt(4))
                 assertEquals(0, cursor.getInt(5))
+                assertEquals(0, cursor.getInt(6))
             }
         } finally {
             database.close()
