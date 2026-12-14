@@ -275,3 +275,46 @@ private fun checkPermissions(context: android.content.Context): PermissionState 
                 PackageManager.PERMISSION_GRANTED
     )
 }
+
+
+@Composable
+fun SpotifyNotificationAccessCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val component = remember(context) {
+        android.content.ComponentName(context,
+            com.sysadmindoc.alarmclock.service.SpotifySessionAccessService::class.java)
+    }
+    fun granted(): Boolean = runCatching {
+        context.getSystemService(android.app.NotificationManager::class.java)
+            ?.isNotificationListenerAccessGranted(component) == true
+    }.getOrDefault(false)
+    var ready by remember(context) { mutableStateOf(granted()) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) ready = granted()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if (ready) return
+    var failed by remember { mutableStateOf(false) }
+    AppSurfaceCard(modifier = modifier.fillMaxWidth(), highlighted = true) {
+        AppSectionTitle(
+            title = stringResource(R.string.spotify_access_title),
+            description = stringResource(R.string.spotify_access_description)
+        )
+        Button(
+            onClick = {
+                failed = runCatching {
+                    context.startActivity(android.content.Intent(
+                        android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+                    ))
+                }.isFailure
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppButtonShape
+        ) { Text(stringResource(R.string.spotify_access_open)) }
+        if (failed) Text(stringResource(R.string.spotify_access_manual))
+    }
+}
