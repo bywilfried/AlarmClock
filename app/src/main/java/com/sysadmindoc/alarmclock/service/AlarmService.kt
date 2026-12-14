@@ -1164,6 +1164,7 @@ class AlarmService : Service() {
                     // already includes it, so real playback would read as a
                     // failure and the fallback tone would land on top of it.
                     val streamsAtLaunch = otherAppPlaybackStreams()
+                    startSpotifyVolume(alarm)
                     startActivity(spotifyIntent)
                     if (postedWithoutFullScreen && currentFireId == fireId) {
                         // Spotify now covers the ringing screen, which is
@@ -1191,6 +1192,7 @@ class AlarmService : Service() {
                     return
                 }
             } catch (_: Exception) {
+                restoreSpotifyVolume()
                 // Spotify not installed or URI invalid — fall through to default audio
             }
         }
@@ -1449,6 +1451,44 @@ class AlarmService : Service() {
      * Falls back to the in-app tone when nothing is actually playing a few
      * seconds after Spotify was handed the alarm.
      */
+    private var spotifyOriginalVolume: Int? = null
+    private var spotifyVolumeJob: kotlinx.coroutines.Job? = null
+
+    private fun startSpotifyVolume(alarm: Alarm) {
+        val audio = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+        val stream = AudioManager.STREAM_MUSIC
+        try {
+            if (spotifyOriginalVolume == null) spotifyOriginalVolume = audio.getStreamVolume(stream)
+            val max = audio.getStreamMaxVolume(stream)
+            if (max <= 0) return
+            val target = AlarmStreamVolume.configuredLevel(max, alarm.volume)
+            spotifyVolumeJob?.cancel()
+            val seconds = alarm.gradualVolumeSeconds
+            audio.setStreamVolume(stream, if (seconds > 0) 1 else target, 0)
+            if (seconds > 0 && target > 1) {
+                spotifyVolumeJob = serviceScope.launch {
+                    for (level in 2..target) {
+                        delay(seconds * 1000L / (target - 1))
+                        if (spotifyOriginalVolume == null) return@launch
+                        runCatching { audio.setStreamVolume(stream, level, 0) }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("SpotifyPlayback", "Media volume setup failed", e)
+        }
+    }
+
+    private fun restoreSpotifyVolume() {
+        spotifyVolumeJob?.cancel()
+        spotifyVolumeJob = null
+        val original = spotifyOriginalVolume ?: return
+        spotifyOriginalVolume = null
+        val audio = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0) }
+            .onFailure { android.util.Log.w("SpotifyPlayback", "Media volume restore failed", it) }
+    }
+
     private fun armSpotifyPlaybackWatchdog(alarm: Alarm, streamsAtLaunch: Int, spotifyUri: String) {
         cancelPlaybackWatchdog()
         playbackWatchdogJob = serviceScope.launch {
@@ -1470,7 +1510,7 @@ class AlarmService : Service() {
             val confirmed = target != null && sessions != null && controller.confirmed(target, sessions)
             // Preserve the legacy audio heuristic only when session access is unavailable
             // (or the URI is not a playlist). It is not proof of Spotify context.
-            val unverified = sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
+            val unverified = (sessions == null || controller.playing(sessions)) && otherAppPlaybackStreams() > streamsAtLaunch
             if (confirmed || unverified) {
                 recordIncidentAsync(
                     type = AlarmIncidentEvent.TYPE_AUDIO,
@@ -1593,6 +1633,7 @@ class AlarmService : Service() {
     }
 
     private fun startMedia3DefaultFallback(alarm: Alarm) {
+        restoreSpotifyVolume()
         cancelPlaybackWatchdog()
         recordIncidentAsync(
             type = AlarmIncidentEvent.TYPE_AUDIO,
@@ -2629,6 +2670,7 @@ class AlarmService : Service() {
     }
 
     private fun stopAlarmPlayback() {
+        restoreSpotifyVolume()
         OnCallDndOverride.end(this)
         volumeJob?.cancel()
         volumeJob = null
