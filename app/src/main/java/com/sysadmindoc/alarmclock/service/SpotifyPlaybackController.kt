@@ -51,6 +51,9 @@ internal class SpotifyPlaybackController(private val context: Context) {
     fun playing(sessions: List<MediaController>): Boolean =
         sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
+    private var shuffleSkipRequested = false
+    private var previousTrack: String? = null
+
     fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
         val c = sessions.firstOrNull { matches(it, target) } ?: return false
         val state = c.playbackState ?: return false
@@ -58,6 +61,25 @@ internal class SpotifyPlaybackController(private val context: Context) {
             val action = if (shuffle) "TURN_SHUFFLE_ON" else "TURN_SHUFFLE_OFF"
             if (state.customActions.any { it.action == action }) {
                 c.transportControls.sendCustomAction(action, null)
+                Log.d("SpotifyPlayback", "Requested $action; waiting for confirmation")
+                return false
+            }
+            if (shuffle) {
+                if (state.customActions.none { it.action == "TURN_SHUFFLE_OFF" }) return false
+                val track = c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+                if (!shuffleSkipRequested) {
+                    if (state.actions and PlaybackState.ACTION_SKIP_TO_NEXT == 0L) return false
+                    previousTrack = track
+                    c.transportControls.skipToNext()
+                    shuffleSkipRequested = true
+                    Log.d("SpotifyPlayback", "Requested first shuffled track")
+                    return false
+                }
+                if (track == null || track == previousTrack) return false
+                Log.d("SpotifyPlayback", "Shuffled track change confirmed")
+                if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) c.transportControls.seekTo(0)
+                if (state.state != PlaybackState.STATE_PLAYING && state.actions and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
+                return true
             }
             Log.d("SpotifyPlayback", "Queue size=${c.queue?.size} active=${state.activeQueueItemId}")
             val queue = c.queue.orEmpty()
