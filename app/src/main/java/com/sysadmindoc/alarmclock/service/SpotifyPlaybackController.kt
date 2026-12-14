@@ -50,10 +50,22 @@ internal class SpotifyPlaybackController(private val context: Context) {
     fun playing(sessions: List<MediaController>): Boolean =
         sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
+    private var shuffleOffConfirmed = false
+
     fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
         val c = sessions.firstOrNull { matches(it, target) } ?: return false
         val state = c.playbackState ?: return false
         return try {
+            if (shuffle && !shuffleOffConfirmed) {
+                if (state.customActions.any { it.action == "TURN_SHUFFLE_OFF" }) {
+                    c.transportControls.sendCustomAction("TURN_SHUFFLE_OFF", null)
+                    Log.d("SpotifyPlayback", "Requested shuffle reset; waiting for OFF")
+                    return false
+                }
+                if (state.customActions.none { it.action == "TURN_SHUFFLE_ON" }) return false
+                shuffleOffConfirmed = true
+                Log.d("SpotifyPlayback", "Shuffle OFF confirmed; rebuilding shuffled order")
+            }
             val action = if (shuffle) "TURN_SHUFFLE_ON" else "TURN_SHUFFLE_OFF"
             if (state.customActions.any { it.action == action }) {
                 c.transportControls.sendCustomAction(action, null)
@@ -62,6 +74,7 @@ internal class SpotifyPlaybackController(private val context: Context) {
             }
             if (shuffle) {
                 if (state.customActions.none { it.action == "TURN_SHUFFLE_OFF" }) return false
+                if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) c.transportControls.seekTo(0)
                 if (state.state != PlaybackState.STATE_PLAYING) {
                     if (state.actions and PlaybackState.ACTION_PLAY == 0L) return false
                     c.transportControls.play()
