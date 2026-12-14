@@ -401,6 +401,7 @@ fun SettingsScreen(
                     }
                     settingsItem("settings-home-spotify-access") {
                         com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
+                        com.sysadmindoc.alarmclock.ui.permissions.SpotifyOverlayAccessCard()
                     }
                     settingsItem("settings-home-categories") {
                         SettingsCategoryHome(
@@ -447,6 +448,7 @@ fun SettingsScreen(
             settingsItem("readiness-permissions") {
                 PermissionRequestCard(includeNotifications = false)
                 com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
+                com.sysadmindoc.alarmclock.ui.permissions.SpotifyOverlayAccessCard()
             }
             settingsItem("readiness-overview") {
                 SettingsOverviewRow(state)
