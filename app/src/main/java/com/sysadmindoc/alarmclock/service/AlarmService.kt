@@ -1164,8 +1164,7 @@ class AlarmService : Service() {
                     // already includes it, so real playback would read as a
                     // failure and the fallback tone would land on top of it.
                     val streamsAtLaunch = otherAppPlaybackStreams()
-                    startSpotifyVolume(alarm)
-                    startActivity(spotifyIntent)
+                    // Launch is coordinated by the watchdog so context reset stays silent.
                     if (postedWithoutFullScreen && currentFireId == fireId) {
                         // Spotify now covers the ringing screen, which is
                         // expected, so drop the first-launch check and keep
@@ -1188,7 +1187,7 @@ class AlarmService : Service() {
                     // open without playing (logged out, offline, free tier).
                     // Either way the alarm would be completely silent, so watch
                     // for real playback and fall back if none arrives.
-                    armSpotifyPlaybackWatchdog(alarm, streamsAtLaunch, spotifyUri)
+                    armSpotifyPlaybackWatchdog(alarm, streamsAtLaunch, spotifyUri, spotifyIntent)
                     return
                 }
             } catch (_: Exception) {
@@ -1454,6 +1453,18 @@ class AlarmService : Service() {
     private var spotifyOriginalVolume: Int? = null
     private var spotifyVolumeJob: kotlinx.coroutines.Job? = null
 
+    private fun muteSpotifyForPreparation(): Boolean {
+        val audio = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return false
+        return try {
+            if (spotifyOriginalVolume == null) spotifyOriginalVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        } catch (e: Exception) {
+            android.util.Log.w("SpotifyPlayback", "Could not mute preparation", e)
+            false
+        }
+    }
+
     private fun startSpotifyVolume(alarm: Alarm) {
         val audio = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
         val stream = AudioManager.STREAM_MUSIC
@@ -1489,18 +1500,53 @@ class AlarmService : Service() {
             .onFailure { android.util.Log.w("SpotifyPlayback", "Media volume restore failed", it) }
     }
 
-    private fun armSpotifyPlaybackWatchdog(alarm: Alarm, streamsAtLaunch: Int, spotifyUri: String) {
+    private fun armSpotifyPlaybackWatchdog(alarm: Alarm, streamsAtLaunch: Int, spotifyUri: String, spotifyIntent: android.content.Intent) {
         cancelPlaybackWatchdog()
         playbackWatchdogJob = serviceScope.launch {
             val target = SpotifyUriNormalizer.playlistContext(spotifyUri)
             val controller = SpotifyPlaybackController(this@AlarmService)
+            var preparing = false
+            var launched = false
+            try {
+                val initial = controller.sessions()
+                if (target != null && initial != null && initial.isNotEmpty() && muteSpotifyForPreparation()) {
+                    preparing = true
+                    // Poll the advertised state rather than sleeping a fixed interval.
+                    for (attempt in 0 until 8) {
+                        if (controller.configureShuffle(controller.sessions().orEmpty(), alarm.spotifyShuffle)) break
+                        delay(250L)
+                    }
+                    if (controller.hasContext(target, controller.sessions().orEmpty())) {
+                        val reset = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            Uri.parse("spotify:track:4uLU6hMCjMI75M1A2tKUQC")).apply {
+                            setPackage("com.spotify.music")
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(reset)
+                        for (attempt in 0 until 12) {
+                            delay(250L)
+                            val now = controller.sessions().orEmpty()
+                            if (now.isNotEmpty() && !controller.hasContext(target, now)) break
+                        }
+                    }
+                }
+                if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
+                if (!preparing) startSpotifyVolume(alarm)
+                startActivity(spotifyIntent)
+                launched = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("SpotifyPlayback", "Spotify preparation failed", e)
+            }
             var restarted = false
             var healthy = false
             var failures = 0
             var previousPosition: Long? = null
             val audio = getSystemService(android.media.AudioManager::class.java)
-            while (currentAlarmId == alarm.id && alarmPlayback == null) {
-                delay(2_000L)
+            val startupDeadline = android.os.SystemClock.elapsedRealtime() + 24_000L
+            while (launched && currentAlarmId == alarm.id && alarmPlayback == null) {
+                delay(if (healthy) 2_000L else 500L)
                 if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
                 val sessions = controller.sessions()
                 if (target != null && sessions != null) {
@@ -1513,9 +1559,14 @@ class AlarmService : Service() {
                 }
                 val progressing = position != null && previousPosition != null && position != previousPosition
                 previousPosition = position
-                val volumeReady = audio != null && audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0 &&
+                if (preparing && restarted && target != null && sessions != null &&
+                    controller.confirmed(target, sessions)) {
+                    startSpotifyVolume(alarm)
+                    preparing = false
+                }
+                val volumeReady = !preparing && audio != null && audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0 &&
                     !audio.isStreamMute(android.media.AudioManager.STREAM_MUSIC)
-                if (!volumeReady && audio != null && alarm.volume > 0) {
+                if (!preparing && !volumeReady && audio != null && alarm.volume > 0) {
                     runCatching {
                         audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 1, 0)
                         audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
@@ -1523,7 +1574,7 @@ class AlarmService : Service() {
                 }
                 val confirmed = restarted && target != null && sessions != null && controller.confirmed(target, sessions) && progressing &&
                     otherAppPlaybackStreams() > 0
-                val unverified = sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
+                val unverified = !preparing && sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
                 if (volumeReady && (confirmed || unverified)) {
                     failures = 0
                     if (!healthy) {
@@ -1537,7 +1588,7 @@ class AlarmService : Service() {
                     }
                 } else {
                     failures++
-                    if (failures >= (if (healthy) 5 else 15)) break
+                    if ((healthy && failures >= 5) || (!healthy && android.os.SystemClock.elapsedRealtime() >= startupDeadline)) break
                 }
             }
             if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
@@ -1547,7 +1598,10 @@ class AlarmService : Service() {
                 reasonCode = "SPOTIFY_FALLBACK",
                 source = "AlarmService"
             )
-            if (target != null) controller.sessions()?.let { controller.pauseMatching(target, it) }
+            controller.sessions()?.let { sessions ->
+                if (target != null) controller.pauseMatching(target, sessions)
+                if (preparing) controller.pauseIntermediate(sessions)
+            }
             startMedia3DefaultFallback(alarm)
             bringFiringScreenBack(alarm)
             confirmFiringScreenShown(alarm, currentFireId, afterSpotify = true)
