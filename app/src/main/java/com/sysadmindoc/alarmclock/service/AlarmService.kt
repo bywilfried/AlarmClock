@@ -1494,32 +1494,46 @@ class AlarmService : Service() {
         playbackWatchdogJob = serviceScope.launch {
             val target = SpotifyUriNormalizer.playlistContext(spotifyUri)
             val controller = SpotifyPlaybackController(this@AlarmService)
-            val retryDelay = 2_000L
-            delay(retryDelay)
-            if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
-            if (target != null) {
-                controller.sessions()?.let { sessions ->
-                    if (!controller.confirmed(target, sessions)) {
-                        controller.requestPlayback(target, sessions)
+            var restarted = false
+            var healthy = false
+            var failures = 0
+            var previousPosition: Long? = null
+            val audio = getSystemService(android.media.AudioManager::class.java)
+            while (currentAlarmId == alarm.id && alarmPlayback == null) {
+                delay(2_000L)
+                if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
+                val sessions = controller.sessions()
+                if (target != null && sessions != null) {
+                    if (!restarted) restarted = controller.restart(target, sessions, false)
+                    if (!controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
+                }
+                val state = sessions?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.playbackState
+                val position = state?.let {
+                    it.position + ((android.os.SystemClock.elapsedRealtime() - it.lastPositionUpdateTime).coerceAtLeast(0L) * it.playbackSpeed).toLong()
+                }
+                val progressing = position != null && previousPosition != null && position != previousPosition
+                previousPosition = position
+                val volumeReady = audio != null && audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) > 0 &&
+                    !audio.isStreamMute(android.media.AudioManager.STREAM_MUSIC)
+                val confirmed = target != null && sessions != null && controller.confirmed(target, sessions) && progressing
+                val unverified = sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
+                if (volumeReady && (confirmed || unverified)) {
+                    failures = 0
+                    if (!healthy) {
+                        healthy = true
+                        recordIncidentAsync(
+                            type = AlarmIncidentEvent.TYPE_AUDIO,
+                            status = AlarmIncidentEvent.STATUS_SUCCEEDED,
+                            reasonCode = if (confirmed) "SPOTIFY_PLAYBACK_CONFIRMED" else "SPOTIFY_AUDIO_UNVERIFIED",
+                            source = "AlarmService"
+                        )
                     }
+                } else {
+                    failures++
+                    if (failures >= if (healthy) 5 else 15) break
                 }
             }
-            delay(PLAYBACK_START_TIMEOUT_MS - retryDelay)
             if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
-            val sessions = if (target != null) controller.sessions() else null
-            val confirmed = target != null && sessions != null && controller.confirmed(target, sessions)
-            // Preserve the legacy audio heuristic only when session access is unavailable
-            // (or the URI is not a playlist). It is not proof of Spotify context.
-            val unverified = (sessions == null || controller.playing(sessions)) && otherAppPlaybackStreams() > streamsAtLaunch
-            if (confirmed || unverified) {
-                recordIncidentAsync(
-                    type = AlarmIncidentEvent.TYPE_AUDIO,
-                    status = AlarmIncidentEvent.STATUS_SUCCEEDED,
-                    reasonCode = if (confirmed) "SPOTIFY_PLAYBACK_CONFIRMED" else "SPOTIFY_AUDIO_UNVERIFIED",
-                    source = "AlarmService"
-                )
-                return@launch
-            }
             recordIncidentAsync(
                 type = AlarmIncidentEvent.TYPE_AUDIO,
                 status = AlarmIncidentEvent.STATUS_FAILED,
