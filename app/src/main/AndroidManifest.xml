@@ -9,6 +9,7 @@
          user cannot grant it and canScheduleExactAlarms() stays false forever.
          Declare both, capped so Play's USE_EXACT_ALARM policy still applies on
          33+. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
