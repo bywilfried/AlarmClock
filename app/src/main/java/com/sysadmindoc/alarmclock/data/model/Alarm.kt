@@ -62,6 +62,8 @@ data class Alarm(
     val barcodeValue: String = "",
     // F14: Spotify as alarm ringtone
     val spotifyUri: String = "",
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    val spotifyShuffle: Boolean = false,
     // F15: Philips Hue sunrise
     val hueEnabled: Boolean = false,
     val huePreWakeMinutes: Int = 30,
