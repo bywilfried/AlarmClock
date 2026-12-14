@@ -72,6 +72,18 @@ object SpotifyUriNormalizer {
         return "spotify:$type:$id"
     }
 
+    /** Canonical playlist context, without the experimental playback suffix. */
+    fun playlistContext(raw: String): String? {
+        val normalized = normalize(raw) ?: return null
+        val match = Regex("^spotify:playlist:([A-Za-z0-9]+)(?::play)?$", RegexOption.IGNORE_CASE)
+            .matchEntire(normalized) ?: return null
+        return "spotify:playlist:" + match.groupValues[1]
+    }
+
+    /** Apply the experimental suffix only at launch, not when storing an alarm. */
+    fun playbackUri(raw: String): String? =
+        playlistContext(raw)?.let { "$it:play" } ?: normalize(raw)
+
     /** True when [raw] is blank or something Spotify can open. */
     fun isAcceptable(raw: String): Boolean = normalize(raw) != null
 
