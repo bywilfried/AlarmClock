@@ -8,7 +8,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sysadmindoc.alarmclock.domain.AlarmScheduler
@@ -77,7 +76,7 @@ class BootRescheduleWorker @AssistedInject constructor(
 
             val request = OneTimeWorkRequestBuilder<BootRescheduleWorker>()
                 .setInputData(data)
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                // Ordinary work avoids foreground promotion without ForegroundInfo.
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
                 .build()
 
