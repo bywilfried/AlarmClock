@@ -29,15 +29,16 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Generate candidate checksums for FOSS runtime dependencies
+      - name: Generate candidate checksums for FOSS build configurations
         shell: bash
         run: |
           chmod +x ./gradlew
           cp gradle/verification-metadata.xml "$RUNNER_TEMP/verification-metadata.original.xml"
           ./gradlew --no-daemon --write-verification-metadata sha256 :app:dependencies --configuration fdroidDebugRuntimeClasspath
+          ./gradlew --no-daemon --write-verification-metadata sha256 :app:dependencies --configuration _agp_internal_fdroidDebug_kspClasspath
           test -s gradle/verification-metadata.xml
 
-      - name: Extract missing Guava parent checksum for review
+      - name: Extract both missing Guava parent checksums for review
         shell: bash
         run: |
           mkdir -p checksum-report
@@ -48,10 +49,12 @@ jobs:
           ns = {'v': 'https://schema.gradle.org/dependency-verification'}
           original = ET.parse(os.environ['RUNNER_TEMP'] + '/verification-metadata.original.xml')
           candidate = ET.parse('gradle/verification-metadata.xml')
-          group, name, version = 'com.google.guava', 'guava-parent', '33.7.2-android'
-          artifact = 'guava-parent-33.7.2-android.pom'
+          targets = [
+              ('com.google.guava', 'guava-parent', '33.7.2-android', 'guava-parent-33.7.2-android.pom'),
+              ('com.google.guava', 'guava-parent', '33.6.0-jre', 'guava-parent-33.6.0-jre.pom'),
+          ]
 
-          def lookup(tree):
+          def lookup(tree, group, name, version, artifact):
               for component in tree.findall('.//v:component', ns):
                   if (component.get('group'), component.get('name'), component.get('version')) != (group, name, version):
                       continue
@@ -60,17 +63,21 @@ jobs:
                           return [entry.get('value') for entry in item.findall('v:sha256', ns)]
               return []
 
-          existing, generated = lookup(original), lookup(candidate)
-          valid = len(generated) == 1 and re.fullmatch(r'[0-9a-f]{64}', generated[0]) is not None
-          row = {
-              'group': group, 'name': name, 'version': version, 'artifact': artifact,
-              'existing_sha256': existing, 'candidate_sha256': generated,
-              'status': 'generated_for_review' if valid and not existing else 'needs_attention',
-          }
-          print(json.dumps(row), flush=True)
-          pathlib.Path('checksum-report/checksums.json').write_text(json.dumps(row, indent=2) + '\n')
-          if row['status'] != 'generated_for_review':
-              raise SystemExit('Missing or unexpected Guava checksum; review report')
+          report = []
+          for group, name, version, artifact in targets:
+              existing = lookup(original, group, name, version, artifact)
+              generated = lookup(candidate, group, name, version, artifact)
+              valid = len(generated) == 1 and re.fullmatch(r'[0-9a-f]{64}', generated[0]) is not None
+              row = {
+                  'group': group, 'name': name, 'version': version, 'artifact': artifact,
+                  'existing_sha256': existing, 'candidate_sha256': generated,
+                  'status': 'generated_for_review' if valid and not existing else 'needs_attention',
+              }
+              print(json.dumps(row), flush=True)
+              report.append(row)
+          pathlib.Path('checksum-report/checksums.json').write_text(json.dumps(report, indent=2) + '\n')
+          if any(row['status'] != 'generated_for_review' for row in report):
+              raise SystemExit('Missing or unexpected Guava checksums; review report')
           PY
 
       - name: Upload candidate metadata and checksums
