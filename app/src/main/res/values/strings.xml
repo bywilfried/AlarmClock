@@ -2721,4 +2721,8 @@
     <string name="spotify_mode_title">Spotify playback mode</string>
     <string name="spotify_mode_ordered">In order</string>
     <string name="spotify_mode_shuffle">Shuffle</string>
+    <string name="spotify_overlay_title">Spotify background launch (optional)</string>
+    <string name="spotify_overlay_description">Allow display over other apps to help AlarmClock reopen Spotify during an alarm. No floating window is displayed by this feature. Ordinary alarms do not need this access.</string>
+    <string name="spotify_overlay_open">Allow display over other apps</string>
+    <string name="spotify_overlay_manual">Open Android settings, find Display over other apps, and select AlarmClock.</string>
 </resources>
