@@ -15,7 +15,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.sysadmindoc.alarmclock"
+        applicationId = "com.bywilfried.alarmclock"
         minSdk = 26
         targetSdk = 36
         versionCode = 139
@@ -62,12 +62,12 @@ android {
             }
         }
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".dev"
             isDebuggable = true
             // en-XA (accented, longer text) and ar-XB (mirrored, right to left)
             // show clipping and leftover English before a translator does.
             // Set one per app: adb shell cmd locale set-app-locales
-            // com.sysadmindoc.alarmclock.debug --locales en-XA
+            // com.bywilfried.alarmclock.dev --locales en-XA
             isPseudoLocalesEnabled = true
         }
     }
