@@ -69,6 +69,19 @@ internal class SpotifyPlaybackController(private val context: Context) {
         }
     }
 
+    fun knownOtherContext(target: String, sessions: List<MediaController>): Boolean =
+        sessions.any { c ->
+            val uri = c.metadata?.getString("com.spotify.music.extra.CONTEXT_URI")
+            uri != null && uri.isNotBlank() && !matches(c, target)
+        }
+
+    fun intermediatePlaying(sessions: List<MediaController>): Boolean =
+        sessions.any { c ->
+            c.playbackState?.state == PlaybackState.STATE_PLAYING &&
+                c.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
+                    ?.contains("4uLU6hMCjMI75M1A2tKUQC") == true
+        }
+
     fun pauseIntermediate(sessions: List<MediaController>) {
         sessions.filter { it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
             ?.contains("4uLU6hMCjMI75M1A2tKUQC") == true }.forEach {
