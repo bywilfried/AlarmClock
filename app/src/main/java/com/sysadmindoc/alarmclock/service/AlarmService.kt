@@ -1542,7 +1542,11 @@ class AlarmService : Service() {
                 if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
                 if (!preparing) startSpotifyVolume(alarm)
                 android.util.Log.d("SpotifyPlayback", "Launching alarm playlist")
-                startActivity(spotifyIntent)
+                // Match the successful manual ACTION_VIEW test without playback extras.
+                val playlistLaunch = android.content.Intent(spotifyIntent).apply {
+                    removeExtra("android.intent.extra.START_PLAYBACK")
+                }
+                startActivity(playlistLaunch)
                 launched = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1555,6 +1559,8 @@ class AlarmService : Service() {
             var previousPosition: Long? = null
             val audio = getSystemService(android.media.AudioManager::class.java)
             var lastPlaybackRequest = 0L
+            var lastPlaylistLaunch = android.os.SystemClock.elapsedRealtime()
+            var playlistRetries = 0
             while (launched && currentAlarmId == alarm.id && alarmPlayback == null) {
                 delay(if (healthy) 2_000L else 500L)
                 if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
@@ -1563,7 +1569,19 @@ class AlarmService : Service() {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastPlaybackRequest >= 2_000L) {
                         lastPlaybackRequest = now
-                        if (!restarted) restarted = controller.restart(target, sessions, alarm.spotifyShuffle)
+                        if (!controller.hasContext(target, sessions) && !healthy) {
+                            if (playlistRetries < 2 && now - lastPlaylistLaunch >= 3_000L) {
+                                playlistRetries++
+                                lastPlaylistLaunch = now
+                                android.util.Log.d("SpotifyPlayback", "Retrying playlist launch #$playlistRetries")
+                                runCatching {
+                                    startActivity(android.content.Intent(spotifyIntent).apply {
+                                        removeExtra("android.intent.extra.START_PLAYBACK")
+                                    })
+                                }.onFailure { android.util.Log.w("SpotifyPlayback", "Playlist retry failed", it) }
+                            }
+                            controller.requestPlayback(target, sessions)
+                        } else if (!restarted) restarted = controller.restart(target, sessions, alarm.spotifyShuffle)
                         else if (!controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
                     }
                 }
