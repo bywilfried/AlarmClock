@@ -108,6 +108,15 @@ internal fun LazyListScope.alarmEditIntegrationSections(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             singleLine = true
         )
+        if (state.spotifyUri.isNotBlank()) {
+            Text(stringResource(R.string.spotify_mode_title))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = !state.spotifyShuffle, onClick = { viewModel.updateSpotifyShuffle(false) })
+                Text(stringResource(R.string.spotify_mode_ordered))
+                RadioButton(selected = state.spotifyShuffle, onClick = { viewModel.updateSpotifyShuffle(true) })
+                Text(stringResource(R.string.spotify_mode_shuffle))
+            }
+        }
         if (spotifyRejected) {
             SettingsHint(
                 stringResource(R.string.alarm_edit_spotify_not_recognised),
