@@ -380,6 +380,10 @@ fun OnboardingScreen(
                     }
                 }
 
+                if (isLastPage) {
+                    com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
+                }
+
                 // After the readiness card, so the dots sit just above the
                 // button on every page instead of jumping above the card.
                 Row(
