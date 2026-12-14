@@ -50,57 +50,36 @@ internal class SpotifyPlaybackController(private val context: Context) {
     fun playing(sessions: List<MediaController>): Boolean =
         sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
-    private var shuffleOffConfirmed = false
+    fun hasContext(target: String, sessions: List<MediaController>): Boolean =
+        sessions.any { matches(it, target) }
 
-    fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
-        val c = sessions.firstOrNull { matches(it, target) } ?: return false
+    fun configureShuffle(sessions: List<MediaController>, shuffle: Boolean): Boolean {
+        val c = sessions.singleOrNull() ?: return false
         val state = c.playbackState ?: return false
+        val action = if (shuffle) "TURN_SHUFFLE_ON" else "TURN_SHUFFLE_OFF"
+        val confirmed = if (shuffle) "TURN_SHUFFLE_OFF" else "TURN_SHUFFLE_ON"
         return try {
-            if (shuffle && !shuffleOffConfirmed) {
-                if (state.customActions.any { it.action == "TURN_SHUFFLE_OFF" }) {
-                    c.transportControls.sendCustomAction("TURN_SHUFFLE_OFF", null)
-                    Log.d("SpotifyPlayback", "Requested shuffle reset; waiting for OFF")
-                    return false
-                }
-                if (state.customActions.none { it.action == "TURN_SHUFFLE_ON" }) return false
-                shuffleOffConfirmed = true
-                Log.d("SpotifyPlayback", "Shuffle OFF confirmed; rebuilding shuffled order")
-            }
-            val action = if (shuffle) "TURN_SHUFFLE_ON" else "TURN_SHUFFLE_OFF"
             if (state.customActions.any { it.action == action }) {
                 c.transportControls.sendCustomAction(action, null)
-                Log.d("SpotifyPlayback", "Requested $action; waiting for confirmation")
-                return false
-            }
-            if (shuffle) {
-                if (state.customActions.none { it.action == "TURN_SHUFFLE_OFF" }) return false
-                if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) c.transportControls.seekTo(0)
-                if (state.state != PlaybackState.STATE_PLAYING) {
-                    if (state.actions and PlaybackState.ACTION_PLAY == 0L) return false
-                    c.transportControls.play()
-                }
-                Log.d("SpotifyPlayback", "Shuffle confirmed; playback requested without skipping")
-                return true
-            }
-            Log.d("SpotifyPlayback", "Queue size=${c.queue?.size} active=${state.activeQueueItemId}")
-            val queue = c.queue.orEmpty()
-            val candidate = queue.firstOrNull()
-            if (candidate != null && state.actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM != 0L) {
-                c.transportControls.skipToQueueItem(candidate.queueId)
-                Log.d("SpotifyPlayback", "Requested queue restart item=${candidate.queueId}")
-            } else {
-                Log.d("SpotifyPlayback", "Queue selection unavailable; restarting current track")
-            }
-            if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) {
-                c.transportControls.seekTo(0)
-            }
-            if (state.state != PlaybackState.STATE_PLAYING &&
-                state.actions and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
-            true
+                false
+            } else state.customActions.any { it.action == confirmed }
         } catch (e: RuntimeException) {
-            Log.w("SpotifyPlayback", "Restart failed", e)
+            Log.w("SpotifyPlayback", "Shuffle configuration failed", e)
             false
         }
+    }
+
+    fun pauseIntermediate(sessions: List<MediaController>) {
+        sessions.filter { it.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
+            ?.contains("4uLU6hMCjMI75M1A2tKUQC") == true }.forEach {
+            runCatching { it.transportControls.pause() }
+        }
+    }
+
+    fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
+        if (!hasContext(target, sessions) || !configureShuffle(sessions, shuffle)) return false
+        requestPlayback(target, sessions)
+        return true
     }
 
     fun pauseMatching(target: String, sessions: List<MediaController>) {
