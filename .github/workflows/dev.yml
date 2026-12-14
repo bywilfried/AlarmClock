@@ -40,7 +40,6 @@ jobs:
           DEV_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug \
-            -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 \
             "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/dev.jks" \
             "-Pandroid.injected.signing.store.password=$DEV_STORE_PASSWORD" \
             "-Pandroid.injected.signing.key.alias=$DEV_KEY_ALIAS" \
