@@ -2718,4 +2718,7 @@
     <string name="spotify_access_description">Allow notification access so AlarmClock can control Spotify media sessions and check playback when an alarm rings. Android grants broad notification access, but AlarmClock does not read, store or transmit notification contents. Ordinary alarms do not need this access.</string>
     <string name="spotify_access_open">Open notification access settings</string>
     <string name="spotify_access_manual">Open Android settings, find Notification access and select AlarmClock.</string>
+    <string name="spotify_mode_title">Spotify playback mode</string>
+    <string name="spotify_mode_ordered">In order</string>
+    <string name="spotify_mode_shuffle">Shuffle</string>
 </resources>
