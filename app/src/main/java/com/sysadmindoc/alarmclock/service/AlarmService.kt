@@ -1505,33 +1505,43 @@ class AlarmService : Service() {
         playbackWatchdogJob = serviceScope.launch {
             val target = SpotifyUriNormalizer.playlistContext(spotifyUri)
             val controller = SpotifyPlaybackController(this@AlarmService)
+            val startupDeadline = android.os.SystemClock.elapsedRealtime() + 30_000L
             var preparing = false
             var launched = false
             try {
                 val initial = controller.sessions()
-                if (target != null && initial != null && initial.isNotEmpty() && muteSpotifyForPreparation()) {
+                if (target != null && initial != null && muteSpotifyForPreparation()) {
                     preparing = true
-                    // Poll the advertised state rather than sleeping a fixed interval.
-                    for (attempt in 0 until 8) {
-                        if (controller.configureShuffle(controller.sessions().orEmpty(), alarm.spotifyShuffle)) break
-                        delay(250L)
-                    }
-                    if (controller.hasContext(target, controller.sessions().orEmpty())) {
+                    if (!controller.knownOtherContext(target, initial)) {
                         val reset = android.content.Intent(android.content.Intent.ACTION_VIEW,
                             Uri.parse("spotify:track:4uLU6hMCjMI75M1A2tKUQC")).apply {
                             setPackage("com.spotify.music")
                             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
+                        android.util.Log.d("SpotifyPlayback", "Launching intermediate track; initial sessions=${initial.size}")
                         startActivity(reset)
-                        for (attempt in 0 until 12) {
+                        var resetConfirmed = false
+                        while (android.os.SystemClock.elapsedRealtime() < startupDeadline - 8_000L) {
                             delay(250L)
-                            val now = controller.sessions().orEmpty()
-                            if (now.isNotEmpty() && !controller.hasContext(target, now)) break
+                            if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
+                            if (controller.intermediatePlaying(controller.sessions().orEmpty())) {
+                                resetConfirmed = true
+                                break
+                            }
                         }
+                        android.util.Log.d("SpotifyPlayback", "Intermediate playback confirmed=$resetConfirmed")
+                    } else {
+                        android.util.Log.d("SpotifyPlayback", "Known different context; skipping intermediate")
+                    }
+                    for (attempt in 0 until 8) {
+                        if (android.os.SystemClock.elapsedRealtime() >= startupDeadline - 5_000L) break
+                        if (controller.configureShuffle(controller.sessions().orEmpty(), alarm.spotifyShuffle)) break
+                        delay(250L)
                     }
                 }
                 if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
                 if (!preparing) startSpotifyVolume(alarm)
+                android.util.Log.d("SpotifyPlayback", "Launching alarm playlist")
                 startActivity(spotifyIntent)
                 launched = true
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1544,14 +1554,18 @@ class AlarmService : Service() {
             var failures = 0
             var previousPosition: Long? = null
             val audio = getSystemService(android.media.AudioManager::class.java)
-            val startupDeadline = android.os.SystemClock.elapsedRealtime() + 24_000L
+            var lastPlaybackRequest = 0L
             while (launched && currentAlarmId == alarm.id && alarmPlayback == null) {
                 delay(if (healthy) 2_000L else 500L)
                 if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
                 val sessions = controller.sessions()
                 if (target != null && sessions != null) {
-                    if (!restarted) restarted = controller.restart(target, sessions, alarm.spotifyShuffle)
-                    if (restarted && !controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastPlaybackRequest >= 2_000L) {
+                        lastPlaybackRequest = now
+                        if (!restarted) restarted = controller.restart(target, sessions, alarm.spotifyShuffle)
+                        else if (!controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
+                    }
                 }
                 val state = sessions?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.playbackState
                 val position = state?.let {
@@ -2815,7 +2829,7 @@ class AlarmService : Service() {
                 @Suppress("DEPRECATION")
                 if (legacyPhoneStateListener != null) return
                 @Suppress("DEPRECATION")
-                val listener = object : PhoneStateListener() {
+                val listener = object : PhoneStateListener(android.os.Looper.getMainLooper()) {
                     @Deprecated("Pre-API-31 fallback")
                     override fun onCallStateChanged(state: Int, phoneNumber: String?) {
                         applyCallStateMute(state)
