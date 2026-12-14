@@ -25,7 +25,7 @@ internal class SpotifyPlaybackController(private val context: Context) {
             sessions.forEach { controller ->
                 val state = controller.playbackState
                 val metadata = controller.metadata
-                Log.d("SpotifyPlayback", "state=${state?.state} actions=${state?.actions} metadataKeys=${metadata?.keySet()}")
+                Log.d("SpotifyPlayback", "state=${state?.state} actions=${state?.actions} metadataKeys=${metadata?.keySet()?.toList()}")
                 Log.d("SpotifyPlayback", "customActionIds=${state?.customActions?.map { it.action }}")
             }
         }
@@ -50,6 +50,27 @@ internal class SpotifyPlaybackController(private val context: Context) {
 
     fun playing(sessions: List<MediaController>): Boolean =
         sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+
+    fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
+        val c = sessions.firstOrNull { matches(it, target) } ?: return false
+        val state = c.playbackState ?: return false
+        return try {
+            val action = if (shuffle) "TURN_SHUFFLE_ON" else "TURN_SHUFFLE_OFF"
+            if (state.customActions.any { it.action == action }) {
+                c.transportControls.sendCustomAction(action, null)
+            }
+            Log.d("SpotifyPlayback", "Queue size=${c.queue?.size} active=${state.activeQueueItemId}")
+            if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) {
+                c.transportControls.seekTo(0)
+            }
+            if (state.state != PlaybackState.STATE_PLAYING &&
+                state.actions and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
+            true
+        } catch (e: RuntimeException) {
+            Log.w("SpotifyPlayback", "Restart failed", e)
+            false
+        }
+    }
 
     // Never issue a generic play command unless the requested context is known.
     fun requestPlayback(target: String, sessions: List<MediaController>) {
