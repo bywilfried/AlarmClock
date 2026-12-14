@@ -315,6 +315,17 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Optional access to Spotify media sessions; user enables it in Android settings. -->
+        <service
+            android:name=".service.SpotifySessionAccessService"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Alarm Foreground Service -->
         <service
             android:name=".service.AlarmService"
