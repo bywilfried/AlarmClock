@@ -1,7 +1,5 @@
 name: RC - Android
 on:
-  push:
-    tags: ['v*-rc*']
   workflow_dispatch:
 permissions:
   contents: read
