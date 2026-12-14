@@ -382,6 +382,7 @@ fun OnboardingScreen(
 
                 if (isLastPage) {
                     com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
+                    com.sysadmindoc.alarmclock.ui.permissions.SpotifyOverlayAccessCard()
                 }
 
                 // After the readiness card, so the dots sit just above the
