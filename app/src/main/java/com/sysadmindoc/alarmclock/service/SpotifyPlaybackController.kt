@@ -20,8 +20,17 @@ internal class SpotifyPlaybackController(private val context: Context) {
     private val component = ComponentName(context, SpotifySessionAccessService::class.java)
 
     fun sessions(): List<MediaController>? = try {
-        manager?.getActiveSessions(component)?.filter { it.packageName == "com.spotify.music" }
+        manager?.getActiveSessions(component)?.filter { it.packageName == "com.spotify.music" }?.also { sessions ->
+            Log.d("SpotifyPlayback", "Session access granted; Spotify sessions=${sessions.size}")
+            sessions.forEach { controller ->
+                val state = controller.playbackState
+                val metadata = controller.metadata
+                Log.d("SpotifyPlayback", "state=${state?.state} actions=${state?.actions} metadataKeys=${metadata?.keySet()}")
+                Log.d("SpotifyPlayback", "customActionIds=${state?.customActions?.map { it.action }}")
+            }
+        }
     } catch (_: SecurityException) {
+        Log.d("SpotifyPlayback", "Notification access unavailable")
         null
     } catch (e: RuntimeException) {
         Log.w("SpotifyPlayback", "Session lookup failed", e)
@@ -30,13 +39,17 @@ internal class SpotifyPlaybackController(private val context: Context) {
 
     private fun matches(controller: MediaController, target: String): Boolean {
         val metadata = controller.metadata ?: return false
-        return listOf(MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI)
-            .mapNotNull { metadata.getString(it) }
-            .any { SpotifyUriNormalizer.playlistContext(it) == target }
+        return metadata.keySet().any { key ->
+            val value = runCatching { metadata.getString(key) }.getOrNull()
+            value != null && SpotifyUriNormalizer.playlistContext(value) == target
+        }
     }
 
     fun confirmed(target: String, sessions: List<MediaController>): Boolean =
         sessions.any { matches(it, target) && it.playbackState?.state == PlaybackState.STATE_PLAYING }
+
+    fun playing(sessions: List<MediaController>): Boolean =
+        sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
     // Never issue a generic play command unless the requested context is known.
     fun requestPlayback(target: String, sessions: List<MediaController>) {
