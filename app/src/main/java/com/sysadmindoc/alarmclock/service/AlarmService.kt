@@ -1145,7 +1145,7 @@ class AlarmService : Service() {
         val spotifyUri = SpotifyUriNormalizer.normalize(alarm.spotifyUri).orEmpty()
         if (spotifyUri.isNotBlank()) {
             try {
-                val parsed = Uri.parse(spotifyUri)
+                val parsed = Uri.parse(SpotifyUriNormalizer.playbackUri(spotifyUri) ?: spotifyUri)
                 val spotifyIntent = android.content.Intent(
                     android.content.Intent.ACTION_VIEW,
                     parsed
@@ -1187,7 +1187,7 @@ class AlarmService : Service() {
                     // open without playing (logged out, offline, free tier).
                     // Either way the alarm would be completely silent, so watch
                     // for real playback and fall back if none arrives.
-                    armSpotifyPlaybackWatchdog(alarm, streamsAtLaunch)
+                    armSpotifyPlaybackWatchdog(alarm, streamsAtLaunch, spotifyUri)
                     return
                 }
             } catch (_: Exception) {
@@ -1449,18 +1449,33 @@ class AlarmService : Service() {
      * Falls back to the in-app tone when nothing is actually playing a few
      * seconds after Spotify was handed the alarm.
      */
-    private fun armSpotifyPlaybackWatchdog(alarm: Alarm, streamsAtLaunch: Int) {
+    private fun armSpotifyPlaybackWatchdog(alarm: Alarm, streamsAtLaunch: Int, spotifyUri: String) {
         cancelPlaybackWatchdog()
         playbackWatchdogJob = serviceScope.launch {
-            delay(PLAYBACK_START_TIMEOUT_MS)
+            val target = SpotifyUriNormalizer.playlistContext(spotifyUri)
+            val controller = SpotifyPlaybackController(this@AlarmService)
+            val retryDelay = 2_000L
+            delay(retryDelay)
             if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
-            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
-            val started = audioManager != null && otherAppPlaybackStreams() > streamsAtLaunch
-            if (started) {
+            if (target != null) {
+                controller.sessions()?.let { sessions ->
+                    if (!controller.confirmed(target, sessions)) {
+                        controller.requestPlayback(target, sessions)
+                    }
+                }
+            }
+            delay(PLAYBACK_START_TIMEOUT_MS - retryDelay)
+            if (currentAlarmId != alarm.id || alarmPlayback != null) return@launch
+            val sessions = if (target != null) controller.sessions() else null
+            val confirmed = target != null && sessions != null && controller.confirmed(target, sessions)
+            // Preserve the legacy audio heuristic only when session access is unavailable
+            // (or the URI is not a playlist). It is not proof of Spotify context.
+            val unverified = sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
+            if (confirmed || unverified) {
                 recordIncidentAsync(
                     type = AlarmIncidentEvent.TYPE_AUDIO,
                     status = AlarmIncidentEvent.STATUS_SUCCEEDED,
-                    reasonCode = "SPOTIFY_PLAYBACK_CONFIRMED",
+                    reasonCode = if (confirmed) "SPOTIFY_PLAYBACK_CONFIRMED" else "SPOTIFY_AUDIO_UNVERIFIED",
                     source = "AlarmService"
                 )
                 return@launch
