@@ -96,6 +96,7 @@ data class AlarmEditUiState(
     val barcodeOpenLink: Boolean = false,
     // F14: Spotify ringtone
     val spotifyUri: String = "",
+    val spotifyShuffle: Boolean = false,
     // Fires once the alarm is dismissed: NONE, WEBHOOK, HUE_SCENE or BROADCAST.
     val dismissActionType: String = "NONE",
     val dismissActionPayload: String = "",
@@ -304,6 +305,7 @@ class AlarmEditViewModel @Inject constructor(
                         nfcTagId = alarm.nfcTagId,
                         barcodeValue = alarm.barcodeValue,
                         spotifyUri = alarm.spotifyUri,
+                        spotifyShuffle = alarm.spotifyShuffle,
                         dismissActionType = alarm.dismissActionType,
                         dismissActionPayload = alarm.dismissActionPayload,
                         hueEnabled = alarm.hueEnabled,
@@ -596,6 +598,10 @@ class AlarmEditViewModel @Inject constructor(
 
     fun updateBarcodeValue(value: String) {
         _uiState.value = _uiState.value.copy(barcodeValue = value)
+    }
+
+    fun updateSpotifyShuffle(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(spotifyShuffle = enabled)
     }
 
     fun updateSpotifyUri(uri: String) {
@@ -919,6 +925,7 @@ class AlarmEditViewModel @Inject constructor(
                 nfcTagId = s.nfcTagId,
                 barcodeValue = s.barcodeValue,
                 spotifyUri = s.spotifyUri,
+                spotifyShuffle = s.spotifyShuffle,
                 dismissActionType = s.dismissActionType,
                 dismissActionPayload = s.dismissActionPayload,
                 hueEnabled = s.hueEnabled,
