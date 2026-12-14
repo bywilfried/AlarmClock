@@ -2,7 +2,6 @@ package com.sysadmindoc.alarmclock.service
 
 import android.content.ComponentName
 import android.content.Context
-import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -51,9 +50,6 @@ internal class SpotifyPlaybackController(private val context: Context) {
     fun playing(sessions: List<MediaController>): Boolean =
         sessions.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
-    private var shuffleSkipRequested = false
-    private var previousTrack: String? = null
-
     fun restart(target: String, sessions: List<MediaController>, shuffle: Boolean): Boolean {
         val c = sessions.firstOrNull { matches(it, target) } ?: return false
         val state = c.playbackState ?: return false
@@ -66,25 +62,16 @@ internal class SpotifyPlaybackController(private val context: Context) {
             }
             if (shuffle) {
                 if (state.customActions.none { it.action == "TURN_SHUFFLE_OFF" }) return false
-                val track = c.metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
-                if (!shuffleSkipRequested) {
-                    if (state.actions and PlaybackState.ACTION_SKIP_TO_NEXT == 0L) return false
-                    previousTrack = track
-                    c.transportControls.skipToNext()
-                    shuffleSkipRequested = true
-                    Log.d("SpotifyPlayback", "Requested first shuffled track")
-                    return false
+                if (state.state != PlaybackState.STATE_PLAYING) {
+                    if (state.actions and PlaybackState.ACTION_PLAY == 0L) return false
+                    c.transportControls.play()
                 }
-                if (track == null || track == previousTrack) return false
-                Log.d("SpotifyPlayback", "Shuffled track change confirmed")
-                if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) c.transportControls.seekTo(0)
-                if (state.state != PlaybackState.STATE_PLAYING && state.actions and PlaybackState.ACTION_PLAY != 0L) c.transportControls.play()
+                Log.d("SpotifyPlayback", "Shuffle confirmed; playback requested without skipping")
                 return true
             }
             Log.d("SpotifyPlayback", "Queue size=${c.queue?.size} active=${state.activeQueueItemId}")
             val queue = c.queue.orEmpty()
-            val candidate = if (shuffle) queue.filter { it.queueId != state.activeQueueItemId }.randomOrNull()
-                else queue.firstOrNull()
+            val candidate = queue.firstOrNull()
             if (candidate != null && state.actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM != 0L) {
                 c.transportControls.skipToQueueItem(candidate.queueId)
                 Log.d("SpotifyPlayback", "Requested queue restart item=${candidate.queueId}")
