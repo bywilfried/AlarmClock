@@ -9,7 +9,7 @@ permissions:
 jobs:
   checksums:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -29,58 +29,69 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Generate candidate checksums for FOSS build configurations
-        shell: bash
-        run: |
-          chmod +x ./gradlew
-          cp gradle/verification-metadata.xml "$RUNNER_TEMP/verification-metadata.original.xml"
-          ./gradlew --no-daemon --write-verification-metadata sha256 :app:dependencies --configuration fdroidDebugRuntimeClasspath
-          ./gradlew --no-daemon --write-verification-metadata sha256 :app:dependencies --configuration _agp_internal_fdroidDebug_kspClasspath
-          test -s gradle/verification-metadata.xml
-
-      - name: Extract both missing Guava parent checksums for review
+      - name: Generate checksums during actual FOSS build
         shell: bash
         run: |
           mkdir -p checksum-report
-          cp gradle/verification-metadata.xml checksum-report/verification-metadata.candidate.xml
-          python3 - <<'PY'
-          import json, os, pathlib, re, xml.etree.ElementTree as ET
+          chmod +x ./gradlew
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/verification-metadata.original.xml"
+          set +e
+          ./gradlew --no-daemon --write-verification-metadata sha256 :app:testFdroidDebugUnitTest :app:assembleFdroidDebug > checksum-report/gradle-build.log 2>&1
+          build_exit_code=$?
+          set -e
+          echo "$build_exit_code" > checksum-report/build-exit-code.txt
+          tail -n 85 checksum-report/gradle-build.log
+          echo "Gradle build exit code: $build_exit_code (diagnostic mode: candidate metadata only)"
+          test -s gradle/verification-metadata.xml
 
-          ns = {'v': 'https://schema.gradle.org/dependency-verification'}
+      - name: Audit candidate additions without changing committed metadata
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, sys, xml.etree.ElementTree as ET
+
+          out = pathlib.Path('checksum-report')
           original = ET.parse(os.environ['RUNNER_TEMP'] + '/verification-metadata.original.xml')
           candidate = ET.parse('gradle/verification-metadata.xml')
-          targets = [
-              ('com.google.guava', 'guava-parent', '33.7.2-android', 'guava-parent-33.7.2-android.pom'),
-              ('com.google.guava', 'guava-parent', '33.6.0-jre', 'guava-parent-33.6.0-jre.pom'),
-          ]
+          ns = {'v': 'https://schema.gradle.org/dependency-verification'}
 
-          def lookup(tree, group, name, version, artifact):
+          def hashes(tree):
+              result = {}
               for component in tree.findall('.//v:component', ns):
-                  if (component.get('group'), component.get('name'), component.get('version')) != (group, name, version):
-                      continue
-                  for item in component.findall('v:artifact', ns):
-                      if item.get('name') == artifact:
-                          return [entry.get('value') for entry in item.findall('v:sha256', ns)]
-              return []
+                  prefix = tuple(component.get(attr) for attr in ('group', 'name', 'version'))
+                  for artifact in component.findall('v:artifact', ns):
+                      key = prefix + (artifact.get('name'),)
+                      result[key] = sorted(item.get('value') for item in artifact.findall('v:sha256', ns))
+              return result
 
-          report = []
-          for group, name, version, artifact in targets:
-              existing = lookup(original, group, name, version, artifact)
-              generated = lookup(candidate, group, name, version, artifact)
-              valid = len(generated) == 1 and re.fullmatch(r'[0-9a-f]{64}', generated[0]) is not None
-              row = {
-                  'group': group, 'name': name, 'version': version, 'artifact': artifact,
-                  'existing_sha256': existing, 'candidate_sha256': generated,
-                  'status': 'generated_for_review' if valid and not existing else 'needs_attention',
-              }
-              print(json.dumps(row), flush=True)
-              report.append(row)
-          pathlib.Path('checksum-report/checksums.json').write_text(json.dumps(report, indent=2) + '\n')
-          if any(row['status'] != 'generated_for_review' for row in report):
-              raise SystemExit('Missing or unexpected Guava checksums; review report')
+          before, after = hashes(original), hashes(candidate)
+          removed = [{ 'component': key, 'original': values }
+                     for key, values in before.items() if key not in after]
+          changed = [{ 'component': key, 'original': values, 'candidate': after[key] }
+                     for key, values in before.items() if key in after and values != after[key]]
+          added = [{ 'component': key, 'sha256': values }
+                   for key, values in after.items() if key not in before]
+          invalid = [item for item in added if len(item['sha256']) != 1
+                     or re.fullmatch(r'[0-9a-f]{64}', item['sha256'][0]) is None]
+          code = int((out / 'build-exit-code.txt').read_text().strip())
+          report = {'build_exit_code': code, 'added': added, 'modified_existing': changed,
+                    'removed_existing': removed, 'invalid_additions': invalid}
+          (out / 'checksums.json').write_text(json.dumps(report, indent=2) + '\n')
+          (out / 'verification-metadata.candidate.xml').write_bytes(
+              pathlib.Path('gradle/verification-metadata.xml').read_bytes())
+          print(f"Gradle build exit code: {code}")
+          print(f"New artifact checksum entries: {len(added)}")
+          for item in added:
+              print(f"NEW {':'.join(item['component'])} SHA256={','.join(item['sha256'])}")
+          print(f"Existing changed entries: {len(changed)}, removed: {len(removed)}, invalid: {len(invalid)}")
+          if changed or removed or invalid:
+              sys.exit('Candidate changed existing checksums or contains invalid entries: do NOT merge')
+          if not added:
+              sys.exit('No new checksums generated; inspect build log')
           PY
+          git diff -- gradle/verification-metadata.xml > checksum-report/verification-metadata.diff
 
-      - name: Upload candidate metadata and checksums
+      - name: Upload candidate metadata and audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
