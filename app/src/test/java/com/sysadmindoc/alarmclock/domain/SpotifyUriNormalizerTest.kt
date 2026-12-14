@@ -10,6 +10,19 @@ import org.junit.Test
 class SpotifyUriNormalizerTest {
 
     @Test
+    fun `playlist launch suffix is added exactly once`() {
+        val uri = "spotify:playlist:6uu7E334TPSuHXcZOx6Nz5"
+        assertEquals("$uri:play", SpotifyUriNormalizer.playbackUri(uri))
+        assertEquals("$uri:play", SpotifyUriNormalizer.playbackUri("$uri:play"))
+        assertEquals("$uri:play", SpotifyUriNormalizer.playbackUri("https://open.spotify.com/playlist/6uu7E334TPSuHXcZOx6Nz5?si=abc"))
+        assertEquals(uri, SpotifyUriNormalizer.playlistContext("$uri:play"))
+        assertNull(SpotifyUriNormalizer.playlistContext("spotify:track:abc"))
+        assertEquals("spotify:track:abc", SpotifyUriNormalizer.playbackUri("spotify:track:abc"))
+        assertEquals("https://spotify.link/abc", SpotifyUriNormalizer.playbackUri("https://spotify.link/abc"))
+    }
+
+
+    @Test
     fun `share links become the spotify scheme`() {
         assertEquals(
             "spotify:track:6rqhFgbbKwnb9MLmUQDhG6",
