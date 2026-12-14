@@ -318,3 +318,38 @@ fun SpotifyNotificationAccessCard(modifier: Modifier = Modifier) {
         if (failed) Text(stringResource(R.string.spotify_access_manual))
     }
 }
+
+@Composable
+fun SpotifyOverlayAccessCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var ready by remember(context) { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    DisposableEffect(owner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) ready = android.provider.Settings.canDrawOverlays(context)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    if (ready) return
+    var failed by remember { mutableStateOf(false) }
+    AppSurfaceCard(modifier = modifier.fillMaxWidth(), highlighted = true) {
+        AppSectionTitle(
+            title = stringResource(R.string.spotify_overlay_title),
+            description = stringResource(R.string.spotify_overlay_description)
+        )
+        Button(
+            onClick = {
+                failed = runCatching {
+                    context.startActivity(android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + context.packageName)
+                    ))
+                }.isFailure
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppButtonShape
+        ) { Text(stringResource(R.string.spotify_overlay_open)) }
+        if (failed) Text(stringResource(R.string.spotify_overlay_manual))
+    }
+}
