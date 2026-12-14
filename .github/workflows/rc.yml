@@ -42,11 +42,11 @@ jobs:
                   f.write(k+'='+escape(v)+'\n')
           PY
       - name: Test and build release
-        run: ./gradlew :app:testPlayDebugUnitTest :app:assemblePlayRelease
+        run: ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidRelease
       - uses: actions/upload-artifact@v4
         with:
           name: AlarmClock-rc
-          path: app/build/outputs/apk/play/release/*.apk
+          path: app/build/outputs/apk/fdroid/release/*.apk
           if-no-files-found: error
       - name: Clean signing files
         if: always()
