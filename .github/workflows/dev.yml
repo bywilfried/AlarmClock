@@ -33,6 +33,11 @@ jobs:
           : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dev.jks"
+      # Robolectric downloads its Android runtime jars independently of Gradle.
+      # Use the canonical Maven Central endpoint rather than repo1.maven.org.
+      - name: Configure Robolectric runtime repository
+        run: |
+          echo 'ROBOLECTRIC_REPO=https://repo.maven.apache.org/maven2' >> "$GITHUB_ENV"
       - name: Test and build
         env:
           DEV_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
@@ -40,6 +45,7 @@ jobs:
           DEV_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug \
+            -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 \
             "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/dev.jks" \
             "-Pandroid.injected.signing.store.password=$DEV_STORE_PASSWORD" \
             "-Pandroid.injected.signing.key.alias=$DEV_KEY_ALIAS" \
