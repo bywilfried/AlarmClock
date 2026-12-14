@@ -21,23 +21,23 @@ jobs:
         run: chmod +x gradlew
       - name: Configure permanent DEV signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEV_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_DEV_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_DEV_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_DEV_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -eu
-          : "${KEYSTORE_BASE64:?Missing ANDROID_DEV_KEYSTORE_BASE64}"
-          : "${STORE_PASSWORD:?Missing ANDROID_DEV_STORE_PASSWORD}"
-          : "${KEY_ALIAS:?Missing ANDROID_DEV_KEY_ALIAS}"
-          : "${KEY_PASSWORD:?Missing ANDROID_DEV_KEY_PASSWORD}"
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${STORE_PASSWORD:?Missing ANDROID_STORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dev.jks"
       - name: Test and build
         env:
-          DEV_STORE_PASSWORD: ${{ secrets.ANDROID_DEV_STORE_PASSWORD }}
-          DEV_KEY_ALIAS: ${{ secrets.ANDROID_DEV_KEY_ALIAS }}
-          DEV_KEY_PASSWORD: ${{ secrets.ANDROID_DEV_KEY_PASSWORD }}
+          DEV_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          DEV_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DEV_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug \
             "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/dev.jks" \
