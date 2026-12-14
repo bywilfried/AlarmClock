@@ -1505,7 +1505,7 @@ class AlarmService : Service() {
                 val sessions = controller.sessions()
                 if (target != null && sessions != null) {
                     if (!restarted) restarted = controller.restart(target, sessions, alarm.spotifyShuffle)
-                    if (!controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
+                    if (restarted && !controller.confirmed(target, sessions)) controller.requestPlayback(target, sessions)
                 }
                 val state = sessions?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.playbackState
                 val position = state?.let {
@@ -1521,7 +1521,7 @@ class AlarmService : Service() {
                         audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
                     }
                 }
-                val confirmed = target != null && sessions != null && controller.confirmed(target, sessions) && progressing &&
+                val confirmed = restarted && target != null && sessions != null && controller.confirmed(target, sessions) && progressing &&
                     otherAppPlaybackStreams() > 0
                 val unverified = sessions == null && otherAppPlaybackStreams() > streamsAtLaunch
                 if (volumeReady && (confirmed || unverified)) {
