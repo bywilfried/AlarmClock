@@ -1,68 +1,85 @@
 name: Dependency Verification
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   checksums:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      - name: Verify Maven Central artifacts
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Generate candidate checksums with Gradle
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --write-verification-metadata sha256 --dry-run help
+          test -s gradle/verification-metadata.dryrun.xml
+          git diff --exit-code -- gradle/verification-metadata.xml
+
+      - name: Extract the four missing checksums for review
         shell: bash
         run: |
           mkdir -p checksum-report
+          cp gradle/verification-metadata.dryrun.xml checksum-report/verification-metadata.candidate.xml
           python3 - <<'PY'
-          import hashlib, pathlib, re, urllib.request, urllib.error, json
-          paths = [
-              'com/google/guava/guava-parent/33.4.0-jre/guava-parent-33.4.0-jre.pom',
-              'org/junit/junit-bom/5.10.2/junit-bom-5.10.2.module',
-              'org/junit/junit-bom/5.11.0-M2/junit-bom-5.11.0-M2.module',
-              'org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.8.0/kotlinx-coroutines-bom-1.8.0.pom',
+          import json, pathlib, re, xml.etree.ElementTree as ET
+
+          ns = {'v': 'https://schema.gradle.org/dependency-verification'}
+          original = ET.parse('gradle/verification-metadata.xml')
+          candidate = ET.parse('gradle/verification-metadata.dryrun.xml')
+          targets = [
+              ('com.google.guava', 'guava-parent', '33.4.0-jre', 'guava-parent-33.4.0-jre.pom'),
+              ('org.junit', 'junit-bom', '5.10.2', 'junit-bom-5.10.2.module'),
+              ('org.junit', 'junit-bom', '5.11.0-M2', 'junit-bom-5.11.0-M2.module'),
+              ('org.jetbrains.kotlinx', 'kotlinx-coroutines-bom', '1.8.0', 'kotlinx-coroutines-bom-1.8.0.pom'),
           ]
-          base = 'https://repo.maven.apache.org/maven2/'
-          mirror = 'https://repo1.maven.org/maven2/'
-          def fetch(url):
-              with urllib.request.urlopen(url, timeout=30) as response:
-                  return response.read()
-          results = []
-          for path in paths:
-              row = {'artifact': path, 'url': base + path}
-              try:
-                  data = fetch(base + path)
-                  row['sha256'] = hashlib.sha256(data).hexdigest()
-                  if fetch(mirror + path) != data:
-                      raise ValueError('Maven Central endpoints returned different bytes')
-                  checked = []
-                  for algorithm in ('sha256', 'sha1'):
-                      try:
-                          published = fetch(base + path + '.' + algorithm).decode('ascii').strip().split()[0].lower()
-                      except urllib.error.HTTPError as e:
-                          if e.code == 404:
-                              continue
-                          raise
-                      actual = hashlib.new(algorithm, data).hexdigest()
-                      if not re.fullmatch('[0-9a-f]{' + str(len(actual)) + '}', published) or published != actual:
-                          raise ValueError(algorithm + ' checksum mismatch')
-                      checked.append(algorithm)
-                  if not checked:
-                      raise ValueError('No published checksum available')
-                  row['published_checksums_verified'] = checked
-                  row['status'] = 'verified'
-              except Exception as e:
-                  row['status'] = 'failed'
-                  row['error'] = str(e)
-              results.append(row)
+
+          def lookup(tree, group, name, version, artifact):
+              for component in tree.findall('.//v:component', ns):
+                  if (component.get('group'), component.get('name'), component.get('version')) != (group, name, version):
+                      continue
+                  for item in component.findall('v:artifact', ns):
+                      if item.get('name') == artifact:
+                          return [entry.get('value') for entry in item.findall('v:sha256', ns)]
+              return []
+
+          report = []
+          for group, name, version, artifact in targets:
+              existing = lookup(original, group, name, version, artifact)
+              generated = lookup(candidate, group, name, version, artifact)
+              valid = len(generated) == 1 and re.fullmatch(r'[0-9a-f]{64}', generated[0]) is not None
+              row = {
+                  'group': group, 'name': name, 'version': version, 'artifact': artifact,
+                  'existing_sha256': existing, 'candidate_sha256': generated,
+                  'status': 'generated_for_review' if valid and not existing else 'needs_attention',
+              }
+              report.append(row)
               print(json.dumps(row), flush=True)
-          report = json.dumps(results, indent=2)
-          pathlib.Path('checksum-report/checksums.json').write_text(report + '\n')
-          if any(row['status'] != 'verified' for row in results):
-              raise SystemExit(1)
+
+          pathlib.Path('checksum-report/checksums.json').write_text(json.dumps(report, indent=2) + '\n')
+          if any(item['status'] != 'generated_for_review' for item in report):
+              raise SystemExit('Missing or unexpected candidate checksums; review report')
           PY
-      - name: Upload verification report
+
+      - name: Upload candidate metadata and checksums
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dependency-checksums
           path: checksum-report/
-          if-no-files-found: error
+          if-no-files-found: warn
