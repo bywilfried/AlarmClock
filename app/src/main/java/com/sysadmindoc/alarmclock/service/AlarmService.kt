@@ -2829,7 +2829,7 @@ class AlarmService : Service() {
                 @Suppress("DEPRECATION")
                 if (legacyPhoneStateListener != null) return
                 @Suppress("DEPRECATION")
-                val listener = object : PhoneStateListener(android.os.Looper.getMainLooper()) {
+                val listener = object : PhoneStateListener(mainExecutor) {
                     @Deprecated("Pre-API-31 fallback")
                     override fun onCallStateChanged(state: Int, phoneNumber: String?) {
                         applyCallStateMute(state)
