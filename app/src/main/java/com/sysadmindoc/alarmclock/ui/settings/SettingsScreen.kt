@@ -399,6 +399,9 @@ fun SettingsScreen(
                             onOpenReadiness = { selectedPaneId = "readiness" }
                         )
                     }
+                    settingsItem("settings-home-spotify-access") {
+                        com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
+                    }
                     settingsItem("settings-home-categories") {
                         SettingsCategoryHome(
                             categories = settingsPaneCategories.filterNot { it.id == "readiness" },
@@ -443,6 +446,7 @@ fun SettingsScreen(
             }
             settingsItem("readiness-permissions") {
                 PermissionRequestCard(includeNotifications = false)
+                com.sysadmindoc.alarmclock.ui.permissions.SpotifyNotificationAccessCard()
             }
             settingsItem("readiness-overview") {
                 SettingsOverviewRow(state)
