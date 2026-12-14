@@ -1,0 +1,63 @@
+package com.sysadmindoc.alarmclock.service
+
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.service.notification.NotificationListenerService
+import android.util.Log
+import com.sysadmindoc.alarmclock.domain.SpotifyUriNormalizer
+
+// Opt-in Android notification access is required for cross-app media sessions.
+// No notification contents are read or retained by this service.
+class SpotifySessionAccessService : NotificationListenerService()
+
+internal class SpotifyPlaybackController(private val context: Context) {
+    private val manager = context.getSystemService(MediaSessionManager::class.java)
+    private val component = ComponentName(context, SpotifySessionAccessService::class.java)
+
+    fun sessions(): List<MediaController>? = try {
+        manager?.getActiveSessions(component)?.filter { it.packageName == "com.spotify.music" }
+    } catch (_: SecurityException) {
+        null
+    } catch (e: RuntimeException) {
+        Log.w("SpotifyPlayback", "Session lookup failed", e)
+        null
+    }
+
+    private fun matches(controller: MediaController, target: String): Boolean {
+        val metadata = controller.metadata ?: return false
+        return listOf(MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI)
+            .mapNotNull { metadata.getString(it) }
+            .any { SpotifyUriNormalizer.playlistContext(it) == target }
+    }
+
+    fun confirmed(target: String, sessions: List<MediaController>): Boolean =
+        sessions.any { matches(it, target) && it.playbackState?.state == PlaybackState.STATE_PLAYING }
+
+    // Never issue a generic play command unless the requested context is known.
+    fun requestPlayback(target: String, sessions: List<MediaController>) {
+        val controller = sessions.firstOrNull { matches(it, target) }
+            ?: sessions.singleOrNull() ?: return
+        val state = controller.playbackState ?: return
+        try {
+            if (matches(controller, target)) {
+                if (state.state != PlaybackState.STATE_PLAYING &&
+                    state.actions and PlaybackState.ACTION_PLAY != 0L) {
+                    controller.transportControls.play()
+                    Log.d("SpotifyPlayback", "Requested resume of matching playlist")
+                }
+            } else if (state.actions and PlaybackState.ACTION_PLAY_FROM_URI != 0L) {
+                controller.transportControls.playFromUri(Uri.parse(target), null)
+                Log.d("SpotifyPlayback", "Requested explicit playlist URI")
+            } else {
+                Log.d("SpotifyPlayback", "Playlist context unknown; no generic resume")
+            }
+        } catch (e: RuntimeException) {
+            Log.w("SpotifyPlayback", "Playback command failed", e)
+        }
+    }
+}
