@@ -60,6 +60,15 @@ internal class SpotifyPlaybackController(private val context: Context) {
                 c.transportControls.sendCustomAction(action, null)
             }
             Log.d("SpotifyPlayback", "Queue size=${c.queue?.size} active=${state.activeQueueItemId}")
+            val queue = c.queue.orEmpty()
+            val candidate = if (shuffle) queue.filter { it.queueId != state.activeQueueItemId }.randomOrNull()
+                else queue.firstOrNull()
+            if (candidate != null && state.actions and PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM != 0L) {
+                c.transportControls.skipToQueueItem(candidate.queueId)
+                Log.d("SpotifyPlayback", "Requested queue restart item=${candidate.queueId}")
+            } else {
+                Log.d("SpotifyPlayback", "Queue selection unavailable; restarting current track")
+            }
             if (state.actions and PlaybackState.ACTION_SEEK_TO != 0L) {
                 c.transportControls.seekTo(0)
             }
@@ -69,6 +78,12 @@ internal class SpotifyPlaybackController(private val context: Context) {
         } catch (e: RuntimeException) {
             Log.w("SpotifyPlayback", "Restart failed", e)
             false
+        }
+    }
+
+    fun pauseMatching(target: String, sessions: List<MediaController>) {
+        sessions.firstOrNull { matches(it, target) }?.let { c ->
+            runCatching { c.transportControls.pause() }
         }
     }
 
