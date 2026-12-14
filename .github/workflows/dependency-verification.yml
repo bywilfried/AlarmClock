@@ -1,0 +1,68 @@
+name: Dependency Verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checksums:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify Maven Central artifacts
+        shell: bash
+        run: |
+          mkdir -p checksum-report
+          python3 - <<'PY'
+          import hashlib, pathlib, re, urllib.request, urllib.error, json
+          paths = [
+              'com/google/guava/guava-parent/33.4.0-jre/guava-parent-33.4.0-jre.pom',
+              'org/junit/junit-bom/5.10.2/junit-bom-5.10.2.module',
+              'org/junit/junit-bom/5.11.0-M2/junit-bom-5.11.0-M2.module',
+              'org/jetbrains/kotlinx/kotlinx-coroutines-bom/1.8.0/kotlinx-coroutines-bom-1.8.0.pom',
+          ]
+          base = 'https://repo.maven.apache.org/maven2/'
+          mirror = 'https://repo1.maven.org/maven2/'
+          def fetch(url):
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  return response.read()
+          results = []
+          for path in paths:
+              row = {'artifact': path, 'url': base + path}
+              try:
+                  data = fetch(base + path)
+                  row['sha256'] = hashlib.sha256(data).hexdigest()
+                  if fetch(mirror + path) != data:
+                      raise ValueError('Maven Central endpoints returned different bytes')
+                  checked = []
+                  for algorithm in ('sha256', 'sha1'):
+                      try:
+                          published = fetch(base + path + '.' + algorithm).decode('ascii').strip().split()[0].lower()
+                      except urllib.error.HTTPError as e:
+                          if e.code == 404:
+                              continue
+                          raise
+                      actual = hashlib.new(algorithm, data).hexdigest()
+                      if not re.fullmatch('[0-9a-f]{' + str(len(actual)) + '}', published) or published != actual:
+                          raise ValueError(algorithm + ' checksum mismatch')
+                      checked.append(algorithm)
+                  if not checked:
+                      raise ValueError('No published checksum available')
+                  row['published_checksums_verified'] = checked
+                  row['status'] = 'verified'
+              except Exception as e:
+                  row['status'] = 'failed'
+                  row['error'] = str(e)
+              results.append(row)
+              print(json.dumps(row), flush=True)
+          report = json.dumps(results, indent=2)
+          pathlib.Path('checksum-report/checksums.json').write_text(report + '\n')
+          if any(row['status'] != 'verified' for row in results):
+              raise SystemExit(1)
+          PY
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-checksums
+          path: checksum-report/
+          if-no-files-found: error
