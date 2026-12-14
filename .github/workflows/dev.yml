@@ -19,10 +19,41 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Enable Gradle wrapper
         run: chmod +x gradlew
+      - name: Configure permanent DEV signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEV_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_DEV_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_DEV_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_DEV_KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE_BASE64:?Missing ANDROID_DEV_KEYSTORE_BASE64}"
+          : "${STORE_PASSWORD:?Missing ANDROID_DEV_STORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing ANDROID_DEV_KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Missing ANDROID_DEV_KEY_PASSWORD}"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dev.jks"
       - name: Test and build
-        run: ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug
+        env:
+          DEV_STORE_PASSWORD: ${{ secrets.ANDROID_DEV_STORE_PASSWORD }}
+          DEV_KEY_ALIAS: ${{ secrets.ANDROID_DEV_KEY_ALIAS }}
+          DEV_KEY_PASSWORD: ${{ secrets.ANDROID_DEV_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:testFdroidDebugUnitTest :app:assembleFdroidDebug \
+            "-Pandroid.injected.signing.store.file=$RUNNER_TEMP/dev.jks" \
+            "-Pandroid.injected.signing.store.password=$DEV_STORE_PASSWORD" \
+            "-Pandroid.injected.signing.key.alias=$DEV_KEY_ALIAS" \
+            "-Pandroid.injected.signing.key.password=$DEV_KEY_PASSWORD"
+      - name: Verify APK signature
+        run: |
+          for apk in app/build/outputs/apk/fdroid/debug/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: AlarmClock-dev
           path: app/build/outputs/apk/fdroid/debug/*.apk
           if-no-files-found: error
+      - name: Clean signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dev.jks"
