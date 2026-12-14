@@ -107,7 +107,15 @@ android {
             isReturnDefaultValues = true
             // One JVM runs the whole Robolectric suite (1,200+ tests), which
             // outgrew Gradle's 512 MB default test heap.
-            all { it.maxHeapSize = "1536m" }
+            all {
+                it.maxHeapSize = "1536m"
+                // Robolectric fetches Android runtime jars directly, outside
+                // Gradle dependency resolution. repo1.maven.org may fail in CI.
+                it.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://repo.maven.apache.org/maven2"
+                )
+            }
         }
     }
 
